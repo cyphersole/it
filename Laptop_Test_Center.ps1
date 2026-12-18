@@ -9,6 +9,70 @@ Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName System.Speech
 [System.Windows.Forms.Application]::EnableVisualStyles()
 
+# ---------------- STARTUP PASSWORD ----------------
+$loginForm = New-Object Windows.Forms.Form
+$loginForm.Text = 'Laptop Diagnostic Center - Login'
+$loginForm.Size = New-Object Drawing.Size(390,190)
+$loginForm.StartPosition = 'CenterScreen'
+$loginForm.FormBorderStyle = 'FixedDialog'
+$loginForm.MaximizeBox = $false
+$loginForm.MinimizeBox = $false
+$loginForm.ControlBox = $false
+$loginForm.BackColor = [Drawing.Color]::FromArgb(242,245,249)
+
+$loginLabel = New-Object Windows.Forms.Label
+$loginLabel.Text = 'Enter password to open the software'
+$loginLabel.Location = New-Object Drawing.Point(25,20)
+$loginLabel.Size = New-Object Drawing.Size(330,28)
+$loginLabel.Font = New-Object Drawing.Font('Segoe UI',10,[Drawing.FontStyle]::Bold)
+$loginForm.Controls.Add($loginLabel)
+
+$passwordBox = New-Object Windows.Forms.TextBox
+$passwordBox.Location = New-Object Drawing.Point(28,58)
+$passwordBox.Size = New-Object Drawing.Size(320,28)
+$passwordBox.UseSystemPasswordChar = $true
+$passwordBox.Font = New-Object Drawing.Font('Segoe UI',11)
+$loginForm.Controls.Add($passwordBox)
+
+$loginError = New-Object Windows.Forms.Label
+$loginError.Text = ''
+$loginError.ForeColor = [Drawing.Color]::Firebrick
+$loginError.Location = New-Object Drawing.Point(28,88)
+$loginError.Size = New-Object Drawing.Size(320,22)
+$loginForm.Controls.Add($loginError)
+
+$loginButton = New-Object Windows.Forms.Button
+$loginButton.Text = 'UNLOCK'
+$loginButton.Location = New-Object Drawing.Point(118,116)
+$loginButton.Size = New-Object Drawing.Size(130,32)
+$loginButton.DialogResult = [Windows.Forms.DialogResult]::None
+$loginButton.Add_Click({
+    if ($passwordBox.Text -ceq '1011') {
+        $loginForm.Tag = 'AUTHORIZED'
+        $loginForm.Close()
+    } else {
+        $loginError.Text = 'Incorrect password. Try again.'
+        $passwordBox.Clear()
+        $passwordBox.Focus()
+    }
+}.GetNewClosure())
+$loginForm.Controls.Add($loginButton)
+$loginForm.AcceptButton = $loginButton
+$passwordBox.Add_KeyDown({
+    if ($_.KeyCode -eq [Windows.Forms.Keys]::Escape) {
+        $loginForm.Tag = 'CANCELLED'
+        $loginForm.Close()
+    }
+}.GetNewClosure())
+
+[void]$loginForm.ShowDialog()
+if ($loginForm.Tag -ne 'AUTHORIZED') {
+    return
+}
+$passwordBox.Dispose()
+$loginForm.Dispose()
+
+
 $script:Log = New-Object 'System.Collections.Generic.List[string]'
 $script:ReportPath = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Laptop_Diagnostic_Report.txt'
 $script:ResultsList = $null
@@ -766,6 +830,29 @@ $testNames = @(
 foreach ($n in $testNames) {
     Add-TestButton $n
 }
+
+
+# ---------------- WINDOWS ACTIVATION SHORTCUT ----------------
+# Opens Microsoft's built-in Windows Activation settings.
+# It does not run third-party activation/bypass scripts.
+$winActButton = New-Object Windows.Forms.Button
+$winActButton.Text = 'WINDOWS ACTIVATION'
+$winActButton.Size = New-Object Drawing.Size(245,38)
+$winActButton.Margin = New-Object Windows.Forms.Padding(8,8,8,4)
+$winActButton.BackColor = [Drawing.Color]::FromArgb(80,95,115)
+$winActButton.ForeColor = [Drawing.Color]::White
+$winActButton.FlatStyle = 'Flat'
+$winActButton.Add_Click({
+    try {
+        Start-Process 'ms-settings:activation'
+        Add-Result 'Windows Activation' 'Opened Windows Activation settings'
+        Set-Status 'Windows Activation settings opened'
+    }
+    catch {
+        Set-Status "Could not open Activation settings: $($_.Exception.Message)"
+    }
+})
+[void]$menu.Controls.Add($winActButton)
 
 # ---------------- REPORT BUTTON ----------------
 

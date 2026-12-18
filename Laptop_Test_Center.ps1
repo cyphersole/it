@@ -1,4 +1,4 @@
-
+﻿
 # ============================================================
 # LAPTOP DIAGNOSTIC CENTER PRO
 # Windows 10 / 11 | PowerShell 5.1+
@@ -8,6 +8,70 @@ Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName System.Speech
 [System.Windows.Forms.Application]::EnableVisualStyles()
+
+# ---------------- STARTUP PASSWORD ----------------
+$loginForm = New-Object Windows.Forms.Form
+$loginForm.Text = 'Laptop Diagnostic Center - Login'
+$loginForm.Size = New-Object Drawing.Size(390,190)
+$loginForm.StartPosition = 'CenterScreen'
+$loginForm.FormBorderStyle = 'FixedDialog'
+$loginForm.MaximizeBox = $false
+$loginForm.MinimizeBox = $false
+$loginForm.ControlBox = $false
+$loginForm.BackColor = [Drawing.Color]::FromArgb(242,245,249)
+
+$loginLabel = New-Object Windows.Forms.Label
+$loginLabel.Text = 'Enter password to open the software'
+$loginLabel.Location = New-Object Drawing.Point(25,20)
+$loginLabel.Size = New-Object Drawing.Size(330,28)
+$loginLabel.Font = New-Object Drawing.Font('Segoe UI',10,[Drawing.FontStyle]::Bold)
+$loginForm.Controls.Add($loginLabel)
+
+$passwordBox = New-Object Windows.Forms.TextBox
+$passwordBox.Location = New-Object Drawing.Point(28,58)
+$passwordBox.Size = New-Object Drawing.Size(320,28)
+$passwordBox.UseSystemPasswordChar = $true
+$passwordBox.Font = New-Object Drawing.Font('Segoe UI',11)
+$loginForm.Controls.Add($passwordBox)
+
+$loginError = New-Object Windows.Forms.Label
+$loginError.Text = ''
+$loginError.ForeColor = [Drawing.Color]::Firebrick
+$loginError.Location = New-Object Drawing.Point(28,88)
+$loginError.Size = New-Object Drawing.Size(320,22)
+$loginForm.Controls.Add($loginError)
+
+$loginButton = New-Object Windows.Forms.Button
+$loginButton.Text = 'UNLOCK'
+$loginButton.Location = New-Object Drawing.Point(118,116)
+$loginButton.Size = New-Object Drawing.Size(130,32)
+$loginButton.DialogResult = [Windows.Forms.DialogResult]::None
+$loginButton.Add_Click({
+    if ($passwordBox.Text -ceq '1011') {
+        $loginForm.Tag = 'AUTHORIZED'
+        $loginForm.Close()
+    } else {
+        $loginError.Text = 'Incorrect password. Try again.'
+        $passwordBox.Clear()
+        $passwordBox.Focus()
+    }
+}.GetNewClosure())
+$loginForm.Controls.Add($loginButton)
+$loginForm.AcceptButton = $loginButton
+$passwordBox.Add_KeyDown({
+    if ($_.KeyCode -eq [Windows.Forms.Keys]::Escape) {
+        $loginForm.Tag = 'CANCELLED'
+        $loginForm.Close()
+    }
+}.GetNewClosure())
+
+[void]$loginForm.ShowDialog()
+if ($loginForm.Tag -ne 'AUTHORIZED') {
+    return
+}
+$passwordBox.Dispose()
+$loginForm.Dispose()
+
 
 $script:Log = New-Object 'System.Collections.Generic.List[string]'
 $script:ReportPath = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Laptop_Diagnostic_Report.txt'
@@ -63,6 +127,34 @@ function Add-KBKey {
     $key.TextAlign = 'MiddleCenter'
     $key.Font = New-Object Drawing.Font('Segoe UI',8,[Drawing.FontStyle]::Bold)
 
+    $key.Tag = $Code
+    $key.Cursor = [Windows.Forms.Cursors]::Hand
+    $key.Add_Click({
+        $code = [string]$this.Tag
+        if ($code -eq 'Escape') {
+            $script:KBEscCount++
+            if ($script:KBLastLabel) {
+                $script:KBLastLabel.Text = "ESC pressed: $script:KBEscCount / 4"
+            }
+            if ($script:KBEscCount -ge 4 -and $script:KBTestForm) {
+                $script:KBTestForm.Close()
+            }
+            return
+        }
+
+        $script:KBEscCount = 0
+        if ($script:KBLastLabel) { $script:KBLastLabel.Text = "Last key: $code" }
+        if ($script:KBMap.ContainsKey($code) -and $script:KBMap[$code]) {
+            $script:KBMap[$code].BackColor = [Drawing.Color]::LimeGreen
+            $script:KBMap[$code].ForeColor = [Drawing.Color]::White
+        }
+        if ($script:KBCountLabel) {
+            $detected = @($script:KBMap.Values | Where-Object {
+                $_ -and $_.BackColor.ToArgb() -eq [Drawing.Color]::LimeGreen.ToArgb()
+            }).Count
+            $script:KBCountLabel.Text = "Keys detected: $detected"
+        }
+    })
     [void]$script:KBForm.Controls.Add($key)
     $script:KBMap[$Code] = $key
 }
@@ -71,7 +163,11 @@ function Show-KeyboardTest {
 
     $script:KBMap = @{}
     $script:KBEscCount = 0
+    $script:KBLastLabel = $null
+    $script:KBCountLabel = $null
+    $script:KBTestForm = $null
     $script:KBForm = New-Object Windows.Forms.Form
+    $script:KBTestForm = $script:KBForm
 
     $f = $script:KBForm
     $f.Text = 'Laptop Keyboard Tester'
@@ -93,12 +189,14 @@ function Show-KeyboardTest {
     $count.Location = New-Object Drawing.Point(800,15)
     $count.Size = New-Object Drawing.Size(300,30)
     $count.Font = New-Object Drawing.Font('Segoe UI',12,[Drawing.FontStyle]::Bold)
+    $script:KBCountLabel = $count
     $f.Controls.Add($count)
 
     $last = New-Object Windows.Forms.Label
     $last.Text = 'Last key: None'
     $last.Location = New-Object Drawing.Point(20,48)
     $last.Size = New-Object Drawing.Size(450,25)
+    $script:KBLastLabel = $last
     $f.Controls.Add($last)
 
     $instruction = New-Object Windows.Forms.Label
@@ -227,47 +325,62 @@ function Show-KeyboardTest {
             $key.BackColor = [Drawing.Color]::White
             $key.ForeColor = [Drawing.Color]::Black
         }
-        $count.Text = 'Keys detected: 0'
-        $last.Text = 'Last key: None'
+        if ($script:KBCountLabel) { $script:KBCountLabel.Text = 'Keys detected: 0' }
+        if ($script:KBLastLabel) { $script:KBLastLabel.Text = 'Last key: None' }
         $script:KBEscCount = 0
-    }.GetNewClosure())
+    })
     $f.Controls.Add($reset)
 
     $f.Add_KeyDown({
-        param($sender,$e)
+        param($sender, $e)
 
-        $code = $e.KeyCode.ToString()
+        if (-not $script:KBLastLabel -or -not $script:KBCountLabel -or -not $script:KBMap) {
+            return
+        }
+
+        $code = [string]$e.KeyCode
 
         if ($code -eq 'Escape') {
             $script:KBEscCount++
-            $last.Text = "ESC pressed: $script:KBEscCount / 4"
-
+            $script:KBLastLabel.Text = "ESC pressed: $script:KBEscCount / 4"
             if ($script:KBEscCount -ge 4) {
-                $f.Close()
+                $sender.Close()
             }
             $e.Handled = $true
+            $e.SuppressKeyPress = $true
             return
         }
 
         $script:KBEscCount = 0
-        $last.Text = "Last key: $code"
+        $script:KBLastLabel.Text = "Last key: $code"
 
-        if ($script:KBMap.ContainsKey($code)) {
-            $script:KBMap[$code].BackColor = [Drawing.Color]::LimeGreen
-            $script:KBMap[$code].ForeColor = [Drawing.Color]::White
+        $keysToLight = @($code)
+        switch ($code) {
+            'ShiftKey'   { $keysToLight = @('LShiftKey', 'RShiftKey') }
+            'ControlKey' { $keysToLight = @('LControlKey', 'RControlKey') }
+            'Menu'       { $keysToLight = @('LMenu', 'RMenu') }
         }
 
-        $detected = @(
-            $script:KBMap.Values | Where-Object {
-                $_.BackColor.ToArgb() -eq [Drawing.Color]::LimeGreen.ToArgb()
+        foreach ($keyCode in $keysToLight) {
+            if ($script:KBMap.ContainsKey($keyCode) -and $script:KBMap[$keyCode]) {
+                $script:KBMap[$keyCode].BackColor = [Drawing.Color]::LimeGreen
+                $script:KBMap[$keyCode].ForeColor = [Drawing.Color]::White
             }
-        ).Count
+        }
 
-        $count.Text = "Keys detected: $detected"
+        $detected = @($script:KBMap.Values | Where-Object {
+            $_ -and $_.BackColor.ToArgb() -eq [Drawing.Color]::LimeGreen.ToArgb()
+        }).Count
+        $script:KBCountLabel.Text = "Keys detected: $detected"
+
         $e.Handled = $true
-    }.GetNewClosure())
+        $e.SuppressKeyPress = $true
+    })
 
     [void]$f.ShowDialog()
+    $script:KBTestForm = $null
+    $script:KBLastLabel = $null
+    $script:KBCountLabel = $null
     Add-Result 'Keyboard Test' 'Interactive key detection completed'
 }
 
@@ -766,6 +879,38 @@ $testNames = @(
 foreach ($n in $testNames) {
     Add-TestButton $n
 }
+
+
+# ---------------- WINDOWS ACTIVATION SHORTCUT ----------------
+# Opens a separate elevated PowerShell window and runs Microsoft's
+# built-in online activation command. A valid Windows digital/product
+# license is still required.
+$winActButton = New-Object Windows.Forms.Button
+$winActButton.Text = 'WINDOWS ACTIVATION'
+$winActButton.Size = New-Object Drawing.Size(245,38)
+$winActButton.Margin = New-Object Windows.Forms.Padding(8,8,8,4)
+$winActButton.BackColor = [Drawing.Color]::FromArgb(80,95,115)
+$winActButton.ForeColor = [Drawing.Color]::White
+$winActButton.FlatStyle = 'Flat'
+$winActButton.Add_Click({
+    try {
+        $activationCommand = 'Write-Host "Attempting official Windows online activation..." -ForegroundColor Cyan; $slmgr = Join-Path $env:windir "System32\slmgr.vbs"; if (Test-Path -LiteralPath $slmgr) { & (Join-Path $env:windir "System32\cscript.exe") //nologo $slmgr /ato } else { Write-Host "Windows licensing script was not found." -ForegroundColor Red }; Write-Host "`nPress Enter to close this window."; [void](Read-Host)'
+        Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList @(
+            '-NoLogo',
+            '-NoProfile',
+            '-NoExit',
+            '-ExecutionPolicy', 'Bypass',
+            '-Command', $activationCommand
+        )
+        Add-Result 'Windows Activation' 'Started official activation in a separate elevated PowerShell window'
+        Set-Status 'Windows activation command started in new PowerShell window'
+    }
+    catch {
+        Add-Result 'Windows Activation ERROR' $_.Exception.Message
+        Set-Status "Could not start activation: $($_.Exception.Message)"
+    }
+})
+[void]$menu.Controls.Add($winActButton)
 
 # ---------------- REPORT BUTTON ----------------
 

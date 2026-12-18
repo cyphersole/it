@@ -1,4 +1,4 @@
-
+﻿
 # ============================================================
 # LAPTOP DIAGNOSTIC CENTER PRO
 # Windows 10 / 11 | PowerShell 5.1+
@@ -298,27 +298,42 @@ function Show-KeyboardTest {
     $f.Controls.Add($reset)
 
     $f.Add_KeyDown({
-        param($sender,$e)
+        param($sender, $e)
 
-        $code = $e.KeyCode.ToString()
+        $code = [string]$e.KeyCode
+        $last.Text = "Last key: $code"
 
         if ($code -eq 'Escape') {
             $script:KBEscCount++
             $last.Text = "ESC pressed: $script:KBEscCount / 4"
-
             if ($script:KBEscCount -ge 4) {
                 $f.Close()
             }
             $e.Handled = $true
+            $e.SuppressKeyPress = $true
             return
         }
 
+        # Reset the ESC sequence after any non-ESC key.
         $script:KBEscCount = 0
-        $last.Text = "Last key: $code"
 
-        if ($script:KBMap.ContainsKey($code)) {
-            $script:KBMap[$code].BackColor = [Drawing.Color]::LimeGreen
-            $script:KBMap[$code].ForeColor = [Drawing.Color]::White
+        # WinForms reports generic modifier names for either side.
+        # Highlight both matching visual keys when the side is unknown.
+        $keysToLight = @($code)
+        switch ($code) {
+            'ShiftKey'   { $keysToLight = @('LShiftKey', 'RShiftKey') }
+            'ControlKey' { $keysToLight = @('LControlKey', 'RControlKey') }
+            'Menu'       { $keysToLight = @('LMenu', 'RMenu') }
+            'Return'     { $keysToLight = @('Return') }
+            'Oem1'       { $keysToLight = @('Oem1') }
+            default      { }
+        }
+
+        foreach ($keyCode in $keysToLight) {
+            if ($script:KBMap.ContainsKey($keyCode)) {
+                $script:KBMap[$keyCode].BackColor = [Drawing.Color]::LimeGreen
+                $script:KBMap[$keyCode].ForeColor = [Drawing.Color]::White
+            }
         }
 
         $detected = @(
@@ -329,6 +344,7 @@ function Show-KeyboardTest {
 
         $count.Text = "Keys detected: $detected"
         $e.Handled = $true
+        $e.SuppressKeyPress = $true
     }.GetNewClosure())
 
     [void]$f.ShowDialog()
@@ -833,8 +849,9 @@ foreach ($n in $testNames) {
 
 
 # ---------------- WINDOWS ACTIVATION SHORTCUT ----------------
-# Opens Microsoft's built-in Windows Activation settings.
-# It does not run third-party activation/bypass scripts.
+# Opens a separate elevated PowerShell window and runs Microsoft's
+# built-in online activation command. A valid Windows digital/product
+# license is still required.
 $winActButton = New-Object Windows.Forms.Button
 $winActButton.Text = 'WINDOWS ACTIVATION'
 $winActButton.Size = New-Object Drawing.Size(245,38)
@@ -844,12 +861,20 @@ $winActButton.ForeColor = [Drawing.Color]::White
 $winActButton.FlatStyle = 'Flat'
 $winActButton.Add_Click({
     try {
-        Start-Process 'ms-settings:activation'
-        Add-Result 'Windows Activation' 'Opened Windows Activation settings'
-        Set-Status 'Windows Activation settings opened'
+        $activationCommand = 'Write-Host "Attempting official Windows online activation..." -ForegroundColor Cyan; slmgr.exe /ato; Write-Host "`nPress Enter to close this window."; [void](Read-Host)'
+        Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList @(
+            '-NoLogo',
+            '-NoProfile',
+            '-NoExit',
+            '-ExecutionPolicy', 'Bypass',
+            '-Command', $activationCommand
+        )
+        Add-Result 'Windows Activation' 'Started official activation in a separate elevated PowerShell window'
+        Set-Status 'Windows activation command started in new PowerShell window'
     }
     catch {
-        Set-Status "Could not open Activation settings: $($_.Exception.Message)"
+        Add-Result 'Windows Activation ERROR' $_.Exception.Message
+        Set-Status "Could not start activation: $($_.Exception.Message)"
     }
 })
 [void]$menu.Controls.Add($winActButton)
